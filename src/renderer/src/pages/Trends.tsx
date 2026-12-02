@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 type Keyword = {
   id: number
@@ -11,14 +11,6 @@ type Reference = {
   name: string
   url: string
 }
-
-const initialKeywords: Keyword[] = [
-  { id: 1, name: '新商品', category: '商品情報' },
-  { id: 2, name: 'ランキング', category: '商品情報' },
-  { id: 3, name: '口コミ', category: 'レビュー' },
-  { id: 4, name: 'おすすめ商品', category: 'レビュー' },
-  { id: 5, name: '期間限定', category: 'キャンペーン' }
-]
 
 const trendSamples = [
   {
@@ -48,7 +40,7 @@ const trendSamples = [
 ]
 
 function Trends(): React.JSX.Element {
-  const [keywords, setKeywords] = useState(initialKeywords)
+  const [keywords, setKeywords] = useState<Keyword[]>([])
   const [keywordInput, setKeywordInput] = useState('')
   const [category, setCategory] = useState('商品情報')
 
@@ -56,35 +48,131 @@ function Trends(): React.JSX.Element {
   const [referenceName, setReferenceName] = useState('')
   const [referenceUrl, setReferenceUrl] = useState('')
 
-  const addKeyword = (): void => {
+  const [loading, setLoading] = useState(true)
+
+  // SQLiteからデータを読み込む
+  useEffect(() => {
+    let cancelled = false
+
+    const loadData = async (): Promise<void> => {
+      try {
+        const [keywordData, referenceData] = await Promise.all([
+          window.api.keywords.list(),
+          window.api.references.list()
+        ])
+
+        if (cancelled) return
+
+        setKeywords(
+          keywordData.map((item) => ({
+            id: item.id,
+            name: item.keyword,
+            category: item.category
+          }))
+        )
+
+        setReferences(
+          referenceData.map((item) => ({
+            id: item.id,
+            name: item.name,
+            url: item.url
+          }))
+        )
+      } catch (error) {
+        console.error('データの読み込みに失敗しました:', error)
+        window.alert('データの読み込みに失敗しました。')
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    void loadData()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // キーワード登録
+  const addKeyword = async (): Promise<void> => {
     const name = keywordInput.trim()
 
-    if (!name || keywords.some((keyword) => keyword.name === name)) {
+    if (!name || keywords.some((item) => item.name === name)) {
       return
     }
 
-    setKeywords((current) => [...current, { id: Date.now(), name, category }])
-    setKeywordInput('')
+    try {
+      const result = await window.api.keywords.create(name, category)
+
+      setKeywords((current) => [
+        ...current,
+        {
+          id: result.id,
+          name: result.keyword,
+          category: result.category
+        }
+      ])
+
+      setKeywordInput('')
+    } catch (error) {
+      console.error('キーワード登録に失敗しました:', error)
+      window.alert('キーワードを登録できませんでした。')
+    }
   }
 
-  const removeKeyword = (id: number): void => {
-    setKeywords((current) => current.filter((keyword) => keyword.id !== id))
+  // キーワード削除
+  const removeKeyword = async (id: number): Promise<void> => {
+    try {
+      const deleted = await window.api.keywords.delete(id)
+
+      if (deleted) {
+        setKeywords((current) => current.filter((item) => item.id !== id))
+      }
+    } catch (error) {
+      console.error('キーワード削除に失敗しました:', error)
+      window.alert('キーワードを削除できませんでした。')
+    }
   }
 
-  const addReference = (): void => {
+  // 参考アカウント登録
+  const addReference = async (): Promise<void> => {
     const name = referenceName.trim()
     const url = referenceUrl.trim()
 
     if (!name || !url) return
 
-    setReferences((current) => [...current, { id: Date.now(), name, url }])
+    try {
+      const result = await window.api.references.create(name, url)
 
-    setReferenceName('')
-    setReferenceUrl('')
+      setReferences((current) => [
+        ...current,
+        {
+          id: result.id,
+          name: result.name,
+          url: result.url
+        }
+      ])
+
+      setReferenceName('')
+      setReferenceUrl('')
+    } catch (error) {
+      console.error('参考情報の登録に失敗しました:', error)
+      window.alert('参考情報を登録できませんでした。')
+    }
   }
 
-  const removeReference = (id: number): void => {
-    setReferences((current) => current.filter((item) => item.id !== id))
+  // 参考アカウント削除
+  const removeReference = async (id: number): Promise<void> => {
+    try {
+      const deleted = await window.api.references.delete(id)
+
+      if (deleted) {
+        setReferences((current) => current.filter((item) => item.id !== id))
+      }
+    } catch (error) {
+      console.error('参考情報の削除に失敗しました:', error)
+      window.alert('参考情報を削除できませんでした。')
+    }
   }
 
   return (
@@ -145,7 +233,7 @@ function Trends(): React.JSX.Element {
             className="keyword-form"
             onSubmit={(event) => {
               event.preventDefault()
-              addKeyword()
+              void addKeyword()
             }}
           >
             <input
@@ -167,30 +255,36 @@ function Trends(): React.JSX.Element {
               <option>その他</option>
             </select>
 
-            <button type="submit" className="primary-button">
+            <button type="submit" className="primary-button" disabled={loading}>
               ＋ 追加
             </button>
           </form>
 
           <div className="keyword-list">
-            {keywords.map((keyword) => (
-              <div className="keyword-item" key={keyword.id}>
-                <div className="keyword-item-info">
-                  <span className="keyword-name">{keyword.name}</span>
-                  <span className="keyword-category">{keyword.category}</span>
-                </div>
-                <button
-                  className="remove-button"
-                  onClick={() => removeKeyword(keyword.id)}
-                  aria-label={`${keyword.name}を削除`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
+            {loading ? (
+              <div className="empty-message">読み込み中...</div>
+            ) : (
+              <>
+                {keywords.map((keyword) => (
+                  <div className="keyword-item" key={keyword.id}>
+                    <div className="keyword-item-info">
+                      <span className="keyword-name">{keyword.name}</span>
+                      <span className="keyword-category">{keyword.category}</span>
+                    </div>
+                    <button
+                      className="remove-button"
+                      onClick={() => void removeKeyword(keyword.id)}
+                      aria-label={`${keyword.name}を削除`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
 
-            {keywords.length === 0 && (
-              <div className="empty-message">キーワードが登録されていません。</div>
+                {keywords.length === 0 && (
+                  <div className="empty-message">キーワードが登録されていません。</div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -233,7 +327,7 @@ function Trends(): React.JSX.Element {
           className="reference-form"
           onSubmit={(event) => {
             event.preventDefault()
-            addReference()
+            void addReference()
           }}
         >
           <input
@@ -249,32 +343,38 @@ function Trends(): React.JSX.Element {
             aria-label="参考URL"
             type="url"
           />
-          <button type="submit" className="primary-button">
+          <button type="submit" className="primary-button" disabled={loading}>
             ＋ 登録
           </button>
         </form>
 
         <div className="reference-list">
-          {references.map((reference) => (
-            <div className="reference-item" key={reference.id}>
-              <div className="reference-item-info">
-                <strong>{reference.name}</strong>
-                <a href={reference.url} target="_blank" rel="noreferrer">
-                  {reference.url}
-                </a>
-              </div>
-              <button
-                className="remove-button"
-                onClick={() => removeReference(reference.id)}
-                aria-label={`${reference.name}を削除`}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+          {loading ? (
+            <div className="empty-message">読み込み中...</div>
+          ) : (
+            <>
+              {references.map((reference) => (
+                <div className="reference-item" key={reference.id}>
+                  <div className="reference-item-info">
+                    <strong>{reference.name}</strong>
+                    <a href={reference.url} target="_blank" rel="noreferrer">
+                      {reference.url}
+                    </a>
+                  </div>
+                  <button
+                    className="remove-button"
+                    onClick={() => void removeReference(reference.id)}
+                    aria-label={`${reference.name}を削除`}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
 
-          {references.length === 0 && (
-            <div className="empty-message">参考アカウントや投稿はまだ登録されていません。</div>
+              {references.length === 0 && (
+                <div className="empty-message">参考アカウントや投稿はまだ登録されていません。</div>
+              )}
+            </>
           )}
         </div>
       </section>
